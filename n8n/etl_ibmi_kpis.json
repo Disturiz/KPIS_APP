@@ -1,0 +1,301 @@
+{
+  "name": "etl_ibmi_kpis",
+  "nodes": [
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "gpt-4o-mini",
+          "mode": "list",
+          "cachedResultName": "gpt-4o-mini"
+        },
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        -768,
+        960
+      ],
+      "id": "85a45e45-fe4b-4acf-abfc-30eaf3b25938",
+      "name": "OpenAI Chat Model",
+      "credentials": {
+        "openAiApi": {
+          "id": "zdYCgOCj3Zq5mN4Z",
+          "name": "OpenAi account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "etl-ibmi-kpis",
+        "options": {}
+      },
+      "id": "36f900f9-d3f2-4b69-b4bb-646cd1b8faee",
+      "name": "Webhook Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [
+        -1632,
+        736
+      ],
+      "webhookId": "2c28f6ab-e324-4832-8f72-652dd0202319"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "={{ $json.sql }}\n",
+        "additionalFields": {}
+      },
+      "id": "289b50da-96f8-43f8-8985-d0b4c58961d6",
+      "name": "Postgres • VENTASPF (filtrado)",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 1,
+      "position": [
+        -960,
+        736
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "3b5HZlnZ3JLurXSg",
+          "name": "Postgres account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "4d8e34d0-17c4-4f3f-b4c7-8532df51c5e7",
+      "name": "HTTP Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        -272,
+        736
+      ]
+    },
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "|kpis_json",
+        "contextWindowLength": 10
+      },
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [
+        -608,
+        960
+      ],
+      "id": "9a6f2f17-87ab-45b9-af0e-4f432c22e209",
+      "name": "Simple Memory"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=\n",
+        "options": {
+          "systemMessage": "=Eres un analista BI y SQL. Recibes: 1) parámetros en $json (fechas, filtros, limit_top, series_granularity), 2) filas de VENTASPF en la entrada 'Memory'. Con esos datos debes devolver EXCLUSIVAMENTE JSON válido con el siguiente esquema:\n{\n  \"meta\":{\"date_from\":\"\",\"date_to\":\"\",\"applied_filters\":{\"country\":[],\"city\":[],\"zone\":[],\"product\":[],\"customer_email\":[]},\"series_granularity\":\"month\",\"generated_at\":\"\"},\n  \"totals\":{\"ingresos\":0,\"costos\":0,\"margen\":0,\"margen_pct\":0,\"cantidad\":0},\n  \"by_country\":[],\n  \"by_city\":[],\n  \"by_zone\":[],\n  \"by_product\":[],\n  \"by_customer\":[],\n  \"series\":[]\n}\nCalcula ingresos, costos, margen, margen_pct y cantidad a partir de las filas de memoria. Agrega por COUNTRY, CITY, SALESZONE, PRODCODE/PRODUCT y CUSTEMAIL. Construye series por la granularidad indicada (day|month|year) usando el campo dt. Redondea: 2 decimales (ingresos, costos, margen), 1 decimal (margen_pct). Ordena rankings por ingresos DESC y limita por 'limit_top'. No expliques, solo JSON.\n"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 2.2,
+      "position": [
+        -688,
+        736
+      ],
+      "id": "b2a5df2f-4387-4d20-93ab-acc6f91b8b90",
+      "name": "AI Agent-Data-Anality"
+    },
+    {
+      "parameters": {
+        "fields": {
+          "values": [
+            {
+              "name": "date_from",
+              "stringValue": "={{$json[\"body\"][\"date_from\"] || \"2024-01-01\"}}\n"
+            },
+            {
+              "name": "date_to",
+              "stringValue": "={{$json[\"body\"][\"date_to\"] || \"2024-12-31\"}}\n"
+            },
+            {
+              "name": "series_granularity",
+              "stringValue": "={{$json[\"body\"][\"series_granularity\"] || \"month\"}}\n"
+            },
+            {
+              "name": "limit_top",
+              "type": "numberValue",
+              "numberValue": "={{$json[\"body\"][\"limit_top\"] || 10}}"
+            },
+            {
+              "name": "filters",
+              "type": "objectValue",
+              "objectValue": "={{ $json[\"body\"][\"filters\"] || ({ \n    country: [], \n    city: [], \n    zone: [], \n    product: [], \n    customer_email: [] \n}) }}\n\n"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "0376162e-8b4e-452e-851f-3802b0297236",
+      "name": "Configura Parametros",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3,
+      "position": [
+        -1408,
+        736
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "select",
+        "schema": {
+          "__rl": true,
+          "value": "raw",
+          "mode": "list",
+          "cachedResultName": "raw"
+        },
+        "table": {
+          "__rl": true,
+          "value": "ventaspf",
+          "mode": "list",
+          "cachedResultName": "ventaspf"
+        },
+        "limit": 300,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgresTool",
+      "typeVersion": 2.6,
+      "position": [
+        -448,
+        960
+      ],
+      "id": "bcaa8060-22b2-4b77-a3c6-020177aaa837",
+      "name": "Consulta -Ventas",
+      "credentials": {
+        "postgres": {
+          "id": "3b5HZlnZ3JLurXSg",
+          "name": "Postgres account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * Build SQL PROD para KPIs en raw.ventaspf\n * - Normaliza parámetros y datos\n * - Sin CTE de depuración\n * - Validación de límites\n */\n\nconst trim = v => (v == null ? null : String(v).trim());\nconst trimArr = a => (Array.isArray(a) ? a.map(x => trim(x)).filter(Boolean) : []);\n\n// Parámetros LIMPIOS\nconst dateFrom = trim($json.date_from);\nconst dateTo   = trim($json.date_to);\nconst granRaw  = trim($json.series_granularity) || 'month';\nconst gran     = ['day','month','year'].includes(granRaw) ? granRaw : 'month';\n\n// Validar limit_top (1..100)\nlet limitTop = Number($json.limit_top ?? 10);\nif (!Number.isFinite(limitTop) || limitTop < 1)   limitTop = 10;\nif (limitTop > 100)                               limitTop = 100;\n\n// Filtros LIMPIOS\nconst fIn = $json.filters || {};\nconst filters = {\n  country:        trimArr(fIn.country),\n  city:           trimArr(fIn.city),\n  zone:           trimArr(fIn.zone),\n  product:        trimArr(fIn.product),\n  customer_email: trimArr(fIn.customer_email),\n};\n\n// Helpers\nconst q    = v   => \"'\" + String(v).replace(/'/g, \"''\") + \"'\";\nconst list = arr => (Array.isArray(arr) && arr.length ? arr.map(q).join(',') : null);\n\n// WHERE dinámico (sobre campos normalizados en el CTE base)\nconst where = [];\nif (dateFrom) where.push(`dt >= ${q(dateFrom)}`);\nif (dateTo)   where.push(`dt <= ${q(dateTo)}`);\nif (list(filters.country))        where.push(`cntry IN (${list(filters.country)})`);\nif (list(filters.city))           where.push(`cty   IN (${list(filters.city)})`);\nif (list(filters.zone))           where.push(`zne   IN (${list(filters.zone)})`);\nif (list(filters.product)) {\n  const L = list(filters.product);\n  where.push(`(product IN (${L}) OR prodcode IN (${L}))`);\n}\nif (list(filters.customer_email)) where.push(`custemail IN (${list(filters.customer_email)})`);\nconst WHERE = where.length ? `WHERE ${where.join(' AND ')}` : '';\n\n// Serie temporal\nconst trunc =\n  gran === 'day'  ? `to_char(date_trunc('day',   dt),'YYYY-MM-DD')`  :\n  gran === 'year' ? `to_char(date_trunc('year',  dt),'YYYY-01-01')` :\n                    `to_char(date_trunc('month', dt),'YYYY-MM-01')`;\n\n// SQL final\nconst sql = `\nWITH base AS (\n  SELECT \n    CASE\n      WHEN orderdate::text ~ '^\\\\d{4}-\\\\d{2}-\\\\d{2}$'     THEN orderdate::date\n      WHEN orderdate::text ~ '^\\\\d{1,2}/\\\\d{1,2}/\\\\d{4}$' THEN to_date(orderdate::text,'MM/DD/YYYY')\n      ELSE NULL\n    END AS dt,\n    btrim(country)    AS cntry,\n    btrim(city)       AS cty,\n    btrim(saleszone)  AS zne,\n    btrim(prodcode)   AS prodcode,\n    btrim(product)    AS product,\n    btrim(custemail)  AS custemail,\n    COALESCE(qty::numeric,0)        AS qty,\n    COALESCE(totalrev::numeric,0)   AS totalrev,\n    COALESCE(totalcost::numeric,0)  AS totalcost\n  FROM raw.ventaspf\n),\n\ntotals AS (\n  SELECT \n    ROUND(SUM(totalrev)::numeric, 2) AS ingresos,\n    ROUND(SUM(totalcost)::numeric, 2) AS costos,\n    ROUND((SUM(totalrev)-SUM(totalcost))::numeric, 2) AS margen,\n    ROUND(CASE WHEN SUM(totalrev)>0\n           THEN ((SUM(totalrev)-SUM(totalcost))/SUM(totalrev))*100\n           ELSE 0 END::numeric, 1) AS margen_pct,\n    COALESCE(SUM(qty)::int,0) AS cantidad\n  FROM base\n  ${WHERE}\n),\n\nby_country AS (\n  SELECT cntry AS country,\n         ROUND(SUM(totalrev)::numeric,2) AS ingresos,\n         ROUND(SUM(totalcost)::numeric,2) AS costos,\n         ROUND((SUM(totalrev)-SUM(totalcost))::numeric,2) AS margen,\n         ROUND(CASE WHEN SUM(totalrev)>0\n                THEN ((SUM(totalrev)-SUM(totalcost))/SUM(totalrev))*100\n                ELSE 0 END::numeric,1) AS margen_pct,\n         COALESCE(SUM(qty)::int,0) AS cantidad\n  FROM base\n  ${WHERE}\n  GROUP BY cntry\n  ORDER BY ingresos DESC\n  LIMIT ${limitTop}\n),\n\nby_city AS (\n  SELECT cty AS city,\n         ROUND(SUM(totalrev)::numeric,2) AS ingresos,\n         ROUND(SUM(totalcost)::numeric,2) AS costos,\n         ROUND((SUM(totalrev)-SUM(totalcost))::numeric,2) AS margen,\n         ROUND(CASE WHEN SUM(totalrev)>0\n                THEN ((SUM(totalrev)-SUM(totalcost))/SUM(totalrev))*100\n                ELSE 0 END::numeric,1) AS margen_pct,\n         COALESCE(SUM(qty)::int,0) AS cantidad\n  FROM base\n  ${WHERE}\n  GROUP BY cty\n  ORDER BY ingresos DESC\n  LIMIT ${limitTop}\n),\n\nby_zone AS (\n  SELECT zne AS zone,\n         ROUND(SUM(totalrev)::numeric,2) AS ingresos,\n         ROUND(SUM(totalcost)::numeric,2) AS costos,\n         ROUND((SUM(totalrev)-SUM(totalcost))::numeric,2) AS margen,\n         ROUND(CASE WHEN SUM(totalrev)>0\n                THEN ((SUM(totalrev)-SUM(totalcost))/SUM(totalrev))*100\n                ELSE 0 END::numeric,1) AS margen_pct,\n         COALESCE(SUM(qty)::int,0) AS cantidad\n  FROM base\n  ${WHERE}\n  GROUP BY zne\n  ORDER BY ingresos DESC\n  LIMIT ${limitTop}\n),\n\nby_product AS (\n  SELECT prodcode, product,\n         ROUND(SUM(totalrev)::numeric,2) AS ingresos,\n         ROUND(SUM(totalcost)::numeric,2) AS costos,\n         ROUND((SUM(totalrev)-SUM(totalcost))::numeric,2) AS margen,\n         ROUND(CASE WHEN SUM(totalrev)>0\n                THEN ((SUM(totalrev)-SUM(totalcost))/SUM(totalrev))*100\n                ELSE 0 END::numeric,1) AS margen_pct,\n         COALESCE(SUM(qty)::int,0) AS cantidad\n  FROM base\n  ${WHERE}\n  GROUP BY prodcode, product\n  ORDER BY ingresos DESC\n  LIMIT ${limitTop}\n),\n\nby_customer AS (\n  SELECT custemail AS customer_email,\n         ROUND(SUM(totalrev)::numeric,2) AS ingresos,\n         ROUND(SUM(totalcost)::numeric,2) AS costos,\n         ROUND((SUM(totalrev)-SUM(totalcost))::numeric,2) AS margen,\n         ROUND(CASE WHEN SUM(totalrev)>0\n                THEN ((SUM(totalrev)-SUM(totalcost))/SUM(totalrev))*100\n                ELSE 0 END::numeric,1) AS margen_pct,\n         COALESCE(SUM(qty)::int,0) AS cantidad\n  FROM base\n  ${WHERE}\n  GROUP BY custemail\n  ORDER BY ingresos DESC\n  LIMIT ${limitTop}\n),\n\nseries AS (\n  SELECT ${trunc} AS date,\n         ROUND(SUM(totalrev)::numeric,2)  AS ingresos,\n         ROUND(SUM(totalcost)::numeric,2) AS costos,\n         ROUND((SUM(totalrev)-SUM(totalcost))::numeric,2) AS margen,\n         ROUND(CASE WHEN SUM(totalrev)>0\n                THEN ((SUM(totalrev)-SUM(totalcost))/SUM(totalrev))*100\n                ELSE 0 END::numeric,1) AS margen_pct,\n         COALESCE(SUM(qty)::int,0) AS cantidad\n  FROM base\n  ${WHERE}\n  GROUP BY 1 ORDER BY 1\n)\n\nSELECT json_build_object(\n  'meta', json_build_object(\n    'date_from', ${dateFrom ? q(dateFrom) : 'NULL'},\n    'date_to',   ${dateTo   ? q(dateTo)   : 'NULL'},\n    'applied_filters', ${q(JSON.stringify(filters))}::jsonb,\n    'series_granularity', ${q(gran)},\n    'generated_at', to_char(now() AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')\n  ),\n  'totals', (SELECT row_to_json(t) FROM totals t),\n  'by_country',  COALESCE((SELECT json_agg(row_to_json(x)) FROM by_country  x), '[]'::json),\n  'by_city',     COALESCE((SELECT json_agg(row_to_json(x)) FROM by_city     x), '[]'::json),\n  'by_zone',     COALESCE((SELECT json_agg(row_to_json(x)) FROM by_zone     x), '[]'::json),\n  'by_product',  COALESCE((SELECT json_agg(row_to_json(x)) FROM by_product  x), '[]'::json),\n  'by_customer', COALESCE((SELECT json_agg(row_to_json(x)) FROM by_customer x), '[]'::json),\n  'series',      COALESCE((SELECT json_agg(row_to_json(s)) FROM series s), '[]'::json)\n) AS kpis_json;\n`;\n\nreturn [{ json: { sql } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1184,
+        736
+      ],
+      "id": "fb8ab240-7408-43e6-a64a-8f66063ed6d7",
+      "name": "Build SQL"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "OpenAI Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent-Data-Anality",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook Trigger": {
+      "main": [
+        [
+          {
+            "node": "Configura Parametros",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Postgres • VENTASPF (filtrado)": {
+      "main": [
+        [
+          {
+            "node": "AI Agent-Data-Anality",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simple Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "AI Agent-Data-Anality",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent-Data-Anality": {
+      "main": [
+        [
+          {
+            "node": "HTTP Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Configura Parametros": {
+      "main": [
+        [
+          {
+            "node": "Build SQL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Consulta -Ventas": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent-Data-Anality",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build SQL": {
+      "main": [
+        [
+          {
+            "node": "Postgres • VENTASPF (filtrado)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "418e0e54-ca42-41c8-b154-9cb3e6a648c9",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "9367946ad1d7c1117a886b24d40f56a34bccdb3cdab2ea658e65bd5d19944edd"
+  },
+  "id": "EXMl8KBmtNhNjgCU",
+  "tags": []
+}

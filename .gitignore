@@ -1,0 +1,71 @@
+# ====================================
+# OS files
+# ====================================
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# ====================================
+# Node / React (frontend)
+# ====================================
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+frontend/.cache/
+
+# Local env files (mantener solo el ejemplo)
+frontend/.env
+frontend/.env.*
+!frontend/.env.example
+
+# ====================================
+# n8n
+# ====================================
+# Si accidentalmente exportas credenciales, no subirlas
+n8n/credentials*.json
+n8n/.n8n/
+
+# ====================================
+# Python / Scripts
+# ====================================
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.pdb
+*.egg-info/
+.eggs/
+.venv/
+venv/
+
+# Archivos temporales creados por scripts
+scripts/payload_kpis.json
+
+# ====================================
+# IDEs / Editors
+# ====================================
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# ====================================
+# Builds / Bundles
+# ====================================
+dist/
+build/
+coverage/
+*.tgz
+
+# ====================================
+# Docs (mantener solo PDF versionado explícitamente)
+docs/*.tmp
+docs/*.bak
+docs/~$*

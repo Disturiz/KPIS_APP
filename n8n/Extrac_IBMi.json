@@ -1,0 +1,216 @@
+{
+  "name": "Extrac_IBMi",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "ingest_ibmi",
+        "options": {
+          "responseCode": {
+            "values": {
+              "responseCode": "={{ 202 }}"
+            }
+          },
+          "responseData": "={\"accepted\": true}"
+        }
+      },
+      "id": "0e8a90b5-1af6-4d40-b512-982f34706220",
+      "name": "Webhook (POST /ingest_ibmi)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -1024,
+        80
+      ],
+      "webhookId": "b2d836b4-64bc-4514-ac0a-07d14b21f4ce"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "={{$json.createSql}}",
+        "additionalFields": {}
+      },
+      "id": "eb40a82e-e52c-4110-9498-573b648131da",
+      "name": "Postgres (CREATE)",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 1,
+      "position": [
+        -528,
+        80
+      ],
+      "alwaysOutputData": true,
+      "credentials": {
+        "postgres": {
+          "id": "3b5HZlnZ3JLurXSg",
+          "name": "Postgres account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "={{ $node[\"Infer schema + SQL1\"].json[\"insertSql\"] }}\n",
+        "additionalFields": {
+          "queryParams": "=={{ [ $json.batch ] }}\n\n\n"
+        }
+      },
+      "id": "d3e37401-0bac-4f54-8f35-3ac2e6d4e1db",
+      "name": "Postgres (INSERT batches)",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 1,
+      "position": [
+        272,
+        112
+      ],
+      "alwaysOutputData": true,
+      "credentials": {
+        "postgres": {
+          "id": "3b5HZlnZ3JLurXSg",
+          "name": "Postgres account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT COUNT(*) FROM raw.ventaspf;",
+        "additionalFields": {
+          "queryParams": "={{ $json.table_fqn }}\n={{ $json.source || \"ibmi\" }}\n={{ $json.batch.length }}\n={{ JSON.stringify($json.columns) }}\n={{ $json.mode || \"append\" }}\n={{ $json.error ? false : true }}\n={{ $json.error?.message || null }}"
+        }
+      },
+      "id": "d1ed279b-bb2f-4b06-9cf9-6addedc6db18",
+      "name": "Postgres (log)",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 1,
+      "position": [
+        512,
+        112
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "3b5HZlnZ3JLurXSg",
+          "name": "Postgres account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// ========= Infer schema + SQL (estable) =========\n\n// 1) Payload real del webhook\nconst payload = $json.body ?? $json;\n\n// 2) Metadatos\nconst schema = (payload.schema || 'raw').toLowerCase();\nconst table  = (payload.table  || 'ventaspf').toLowerCase();\nconst mode   = payload.mode || 'append';\nconst source = payload.source || 'ibmi';\n\n// 3) Filas de entrada\nlet rows = payload.rows;\nif (!rows) rows = Array.isArray(payload) ? payload : [payload];\nif (!Array.isArray(rows) || rows.length === 0) {\n  throw new Error('Payload debe incluir \"rows\" con al menos un registro.');\n}\n\n// 4) Normaliza nombres de columnas → snake_case\nconst snake = s => String(s ?? '')\n  .trim()\n  .normalize('NFKD').replace(/[^\\w\\s.-]/g, '')\n  .replace(/[\\s.-]+/g, '_')\n  .replace(/^_+|_+$/g, '')\n  .toLowerCase();\n\n// 5) Normaliza filas (RAW = todo texto)\nconst normRows = rows.map(r => {\n  const o = {};\n  for (const k of Object.keys(r)) {\n    const nk = snake(k);\n    if (!nk) throw new Error(`Nombre de columna vacío tras normalizar \"${k}\"`);\n    const v = r[k];\n    o[nk] = (v === null || v === undefined) ? null : String(v);\n  }\n  return o;\n});\n\n// 6) Columnas únicas y completar faltantes con null\nconst columns = Array.from(\n  normRows.reduce((set, r) => { Object.keys(r).forEach(k => set.add(k)); return set; }, new Set())\n).sort();\nfor (const r of normRows) for (const c of columns) if (!(c in r)) r[c] = null;\n\n// 7) Helpers para SQL limpio\nconst removeZws = s => s.replace(/[\\u200B-\\u200D\\uFEFF]/g, '');\nconst oneLine   = s => s.replace(/\\s+/g, ' ').trim();\n\n// 8) Columnas sanitizadas (sin invisibles)\nconst safeColumns = columns.map(removeZws);\n\n// 9) CREATE TABLE (una sola línea)\nconst colsDef   = safeColumns.map(c => `\"${c}\" text`).join(', ');\nconst createSql = oneLine(`CREATE TABLE IF NOT EXISTS \"${schema}\".\"${table}\" (${colsDef})`);\n\n// 10) INSERT con jsonb_to_recordset — 1 parámetro ($1::jsonb)\nconst insertSql = oneLine(`\n  INSERT INTO \"${schema}\".\"${table}\" (${safeColumns.map(c => `\"${c}\"`).join(', ')})\n  SELECT ${safeColumns.map(c => `\"${c}\"`).join(', ')}\n  FROM jsonb_to_recordset($1::jsonb)\n  AS t (${safeColumns.map(c => `\"${c}\" text`).join(', ')})\n  RETURNING 1 AS ok\n`);\n\n// 11) Salida a siguientes nodos\nreturn [{\n  json: {\n    schema, table, source, mode,\n    columns: safeColumns,\n    createSql,\n    insertSql,\n    totalRows: normRows.length,\n    data: normRows,\n    batchSize: 500   // cambia si quieres otro tamaño de lote\n  }\n}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -784,
+        80
+      ],
+      "id": "a87ea738-9c34-4ba7-84d3-6356a2648f5a",
+      "name": "Infer schema + SQL1"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Toma el objeto que llega del Merge (el del \"Infer\") y crea lotes de 'data'\nconst data = $json.data || [];\nconst batchSize = $json.batchSize || 500;\n\nconst out = [];\nfor (let i = 0; i < data.length; i += batchSize) {\n  out.push({ json: { ...$json, batch: data.slice(i, i + batchSize) } });\n}\n\nreturn out.length ? out : [{ json: { ...$json, batch: [] } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -48,
+        112
+      ],
+      "id": "dc0aa5b7-4b9d-4536-b150-effea02f038a",
+      "name": "Expand batches"
+    },
+    {
+      "parameters": {
+        "mode": "chooseBranch"
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        -272,
+        112
+      ],
+      "id": "33aa1070-e9fe-45fd-b8bc-ae79b2e4c355",
+      "name": "Merge"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook (POST /ingest_ibmi)": {
+      "main": [
+        [
+          {
+            "node": "Infer schema + SQL1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Infer schema + SQL1": {
+      "main": [
+        [
+          {
+            "node": "Postgres (CREATE)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Postgres (CREATE)": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Expand batches": {
+      "main": [
+        [
+          {
+            "node": "Postgres (INSERT batches)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Postgres (INSERT batches)": {
+      "main": [
+        [
+          {
+            "node": "Postgres (log)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "Expand batches",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "58723685-689f-40d2-9129-b2d29ed338c5",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "9367946ad1d7c1117a886b24d40f56a34bccdb3cdab2ea658e65bd5d19944edd"
+  },
+  "id": "4Ce2RRk6BQF8S6Hs",
+  "tags": []
+}
